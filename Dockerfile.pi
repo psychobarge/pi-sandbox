@@ -10,12 +10,12 @@ RUN apt-get update \
 # Pin to a release; update-pi-sandbox.sh bumps this and rebuilds the image.
 # Default edition (Apache-2.0 + BUSL-1.1): it keeps the compression engine that
 # rtk-oss drops. x86_64 ships musl (static), aarch64 ships gnu.
-ARG RTK_VERSION=v1.1.0
+ARG RTK_VERSION=v1.2.0
 # SHA-256 of each release tarball, from that release's checksums.txt. A tag is
 # movable, so update-pi-sandbox.sh repins these together with RTK_VERSION; the
 # build verifies the download against them (see the sha256sum check below).
-ARG RTK_SHA256_X86_64=9454ad1b9489daa57ab0a9f4ebe2faaf4dc82b8a0f26c9e5135151abd7c9378d
-ARG RTK_SHA256_AARCH64=a5c00c3ab0129884bcb757d348afc1a650efa0f4f0769da97c341f28f89719ed
+ARG RTK_SHA256_X86_64=70fee7b4a548c43dde94c77e2335550981b0bc2fb013691d8c8109b5bd0eda37
+ARG RTK_SHA256_AARCH64=93c1dcd37fd5fcae8fa772a5b5c34a30af142ace4f4081c8f98319146b7a10a4
 RUN case "$(uname -m)" in \
        x86_64)  TARGET=x86_64-unknown-linux-musl; SHA="${RTK_SHA256_X86_64}" ;; \
        aarch64) TARGET=aarch64-unknown-linux-gnu; SHA="${RTK_SHA256_AARCH64}" ;; \
@@ -30,7 +30,7 @@ RUN case "$(uname -m)" in \
   && rtk --version
 
 # pi — pinned; update-pi-sandbox.sh bumps this and rebuilds the image.
-RUN npm install -g --ignore-scripts @earendil-works/pi-coding-agent@1.5.0
+RUN npm install -g --ignore-scripts @earendil-works/pi-coding-agent@1.5.2
 
 WORKDIR /workspace
 ENTRYPOINT ["pi"]
