@@ -116,6 +116,9 @@ function makeHandler(routes, block = []) {
     // https.request does not follow redirects: a 3xx goes back to pi as is and
     // the key never reaches a second host. fetch() would follow it.
     const upstream = https.request(target, { method: req.method, headers: proxyHeaders(route, req.headers) }, (up) => {
+      // pi aborted (Esc) before the upstream answered: piping into the closed
+      // response throws ERR_STREAM_UNABLE_TO_PIPE and kills the whole sidecar.
+      if (res.destroyed) { up.destroy(); return; }
       res.writeHead(up.statusCode, up.headers);
       // streaming: SSE works. pipeline, not pipe: an upstream cut mid-stream must
       // end pi's response (pipe leaves it hanging), and pi hanging up must stop
@@ -127,6 +130,9 @@ function makeHandler(routes, block = []) {
       res.end(); // never echo upstream headers or the error body
     });
     pipeline(req, upstream, () => {});
+    // the request body is already sent by then, so pipeline above no longer
+    // cancels the upstream call: stop it ourselves (no credits burnt for nothing)
+    res.on('close', () => { if (!res.writableFinished) upstream.destroy(); });
   };
 }
 
