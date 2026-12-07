@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented here.
 
-## [Unreleased]
+## [1.4.0] — 2026-12-07
 
 ### Added
 - `pi-spec-mode` is now a default extension (`config/settings.json`). Only
