@@ -18,6 +18,14 @@ All notable changes to this project are documented here.
 ### Changed
 - pi bumped `1.4.0` → `1.8.0` and rtk `v1.1.0` → `v1.3.0` in `Dockerfile.pi`
   (rtk SHA-256 pins refreshed).
+- README follows the layout of my other pi extension READMEs (badges, features,
+  default extensions table, related tools). Known limitations are now a table
+  ranked by severity.
+
+### Fixed
+- keyproxy no longer dies when a request is cancelled (`Esc` in pi) before the
+  provider answers. It used to crash, leaving pi stuck on `ENOTFOUND keyproxy`
+  until relaunch.
 
 ## [1.3.0] — 2026-10-29
 
