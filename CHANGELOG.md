@@ -15,6 +15,10 @@ All notable changes to this project are documented here.
   refused while another pi session is running, and the folder is refused if it
   is pi-sandbox, inside it or contains it. Unset: no change.
 
+### Changed
+- pi bumped `1.4.0` → `1.8.0` and rtk `v1.1.0` → `v1.3.0` in `Dockerfile.pi`
+  (rtk SHA-256 pins refreshed).
+
 ## [1.3.0] — 2026-10-29
 
 ### Added
