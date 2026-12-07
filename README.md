@@ -173,34 +173,21 @@ image in the background; relaunch to use it. To update right away:
 
 ## Known limitations: what the sandbox does not protect
 
-- **Files in allowed folders** are readable: `.env`, tokens, credentials. Keep
-  secrets out of them.
-- **Keys can be spent.** The agent could call any proxied provider, whatever
-  model you picked: with a DeepSeek and an OpenAI key, a session on a DeepSeek
-  model can still call the OpenAI API. **This is true of pi without the sandbox
-  too** (there it can even read the keys). Keep only the keys you use and set a
-  spending cap on each.
-- **Keys without a proxy route** (not in [supported keys](#supported-keys))
-  are passed to the agent as plain env vars. pi warns you at launch.
-- **Any path of a provider's host** can be called with its key, not only the
-  model API (account or billing endpoints on the same host, for example).
-  `KEYPROXY_BLOCK_PATHS` in `pi.conf` refuses chosen paths (see
-  `pi.conf.example`).
-- **`SESSIONS_DIR` is writable by the agent.** Nothing in it runs on your Mac,
-  but a Mac tool that reads the session files reads what the agent wrote,
-  including each session's working directory. Treat those files as untrusted
-  input.
-- **pi's config persists and the agent can rewrite it.** The `pi-agent-home`
-  volume (`settings.json`, `extensions/`, `web-search.json`…) is writable from
-  the container and survives across sessions. A compromised agent (prompt
-  injection) can leave an extension or a config entry there that runs again
-  in every later session, with access to your allowed folders. It never gets
-  the real keys or leaves the container, but if in doubt:
-  `docker volume rm pi-agent-home` then `./install.sh` (this also deletes
-  your sessions and installed extensions).
-- **Never use `/login` in pi**: it saves the key where the agent can read it.
-- **Written files can run on your Mac**: git hooks, `.envrc`, `package.json`
-  scripts… Review the agent's changes before running anything.
+Plain pi has every one of these limits, and more: there the agent sees your
+whole Mac and reads your keys. This list is what is left once it runs here.
+
+| | Limitation | What to do |
+|---|---|---|
+| 🔴 | **Written files can run on your Mac**: git hooks, `.envrc`, `package.json` scripts… | Review the agent's changes before running anything |
+| 🔴 | **`/login` in pi** saves the key where the agent can read it | Never use `/login`: store keys in the Keychain |
+| 🟠 | **Files in allowed folders** are readable: `.env`, tokens, credentials | Keep secrets out of them |
+| 🟠 | **Keys can be spent.** The agent could call any proxied provider, whatever model you picked: with a DeepSeek and an OpenAI key, a session on a DeepSeek model can still call the OpenAI API. **This is true of pi without the sandbox too** (there it can even read the keys) | Keep only the keys you use and set a spending cap on each |
+| 🟠 | **pi's config persists and the agent can rewrite it.** The `pi-agent-home` volume (`settings.json`, `extensions/`, `web-search.json`…) survives across sessions. A compromised agent (prompt injection) can leave an extension or a config entry there that runs again in every later session, with access to your allowed folders. It never gets the real keys or leaves the container | If in doubt: `docker volume rm pi-agent-home` then `./install.sh` (this also deletes your sessions and installed extensions) |
+| 🟢 | **Any path of a provider's host** can be called with its key, not only the model API (account or billing endpoints on the same host, for example) | Refuse chosen paths with `KEYPROXY_BLOCK_PATHS` in `pi.conf` (see `pi.conf.example`) |
+| 🟢 | **Keys without a proxy route** (not in [supported keys](#supported-keys)) are passed to the agent as plain env vars | pi warns you at launch: prefer a supported key |
+| 🟢 | **`SESSIONS_DIR` is writable by the agent.** Nothing in it runs on your Mac, but a Mac tool that reads the session files reads what the agent wrote, including each session's working directory | Treat those files as untrusted input |
+
+🔴 your action is needed · 🟠 keep in mind · 🟢 low risk or opt-in
 
 ## Troubleshooting
 
