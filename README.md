@@ -1,16 +1,31 @@
-# pi-sandbox 1.3.0
+# pi-sandbox
 
-Run the [pi](https://github.com/earendil-works/pi-mono) coding agent in a
-Docker container on macOS. The agent sees **only the folders you allow** —
-not your home directory, not `~/.ssh`, not your host `~/.pi/agent`, and never
-your API keys. It has limits: see
-[what the sandbox does not protect](#what-the-sandbox-does-not-protect).
+[![version](https://img.shields.io/github/v/tag/psychobarge/pi-sandbox?label=version)](https://github.com/psychobarge/pi-sandbox/tags)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![pi companion](https://img.shields.io/badge/pi-companion-8A2BE2)](https://pi.dev)
+[![macOS](https://img.shields.io/badge/macOS-Docker-2496ED)](https://orbstack.dev)
+
+Run the [pi](https://pi.dev) coding agent in a Docker container on macOS. The
+agent sees **only the folders you allow**: not your home directory, not
+`~/.ssh`, not your host `~/.pi/agent`, and never your API keys. It has limits:
+see [what the sandbox does not protect](#known-limitations-what-the-sandbox-does-not-protect).
 
 Also available for Windows / PowerShell:
 [pi-sandbox-windows](https://github.com/psychobarge/pi-sandbox-windows),
 at the same security level.
 
-## Quick start
+## Features
+
+- **Allowed folders only** : each folder in `ALLOWED` is mounted at its real path, nothing else
+- **Keys stay outside** : a proxy sidecar adds the real key, the agent only sees `proxy`
+- **21 providers** : DeepSeek, Anthropic, OpenAI, Gemini, Mistral… ready with no setup
+- **Keychain storage** : keys live in the macOS Keychain, not in a dotfile
+- **Default extensions** : spec mode, plan mode, ask mode, web access… installed on first launch
+- **Fewer tokens** : [rtk](https://github.com/rtk-ai/rtk) compresses shell output
+- **Auto-updates** : each launch checks pi and rtk and rebuilds the image in the background
+- **Persistent** : sessions, settings and extensions survive across launches
+
+## Install
 
 Requires Docker ([OrbStack](https://orbstack.dev) or Docker Desktop).
 
@@ -30,7 +45,9 @@ pi
 The first time, pi asks to add the folder to the allowed list. Answer `y`.
 That's it.
 
-## Configuration
+## Use
+
+### Configuration
 
 Everything lives in `pi.conf` (created from `pi.conf.example`, gitignored):
 
@@ -106,7 +123,25 @@ by it (pi warns you at launch).
 
 ## Extensions
 
-Install them from inside a pi session, then reload:
+Installed on first launch (`config/settings.json`):
+
+| Extension | What it does |
+|---|---|
+| [pi-spec-mode](https://github.com/psychobarge/pi-spec-mode) | Writes feature specs with the agent and keeps them true to the code |
+| [@narumitw/pi-plan-mode](https://www.npmjs.com/package/@narumitw/pi-plan-mode) | Plan mode: the agent plans before it edits |
+| [pi-ask-mode](https://www.npmjs.com/package/pi-ask-mode) | Ask mode: questions without edits |
+| [pi-ask-user](https://www.npmjs.com/package/pi-ask-user) | Lets the agent ask you questions |
+| [pi-web-access](https://www.npmjs.com/package/pi-web-access) | Web search and page fetching |
+| [@dietrichgebert/ponytail](https://www.npmjs.com/package/@dietrichgebert/ponytail) | Smallest-change coding mode |
+| rtk hook | Compresses shell output (installed by `install.sh`) |
+
+With the DeepSeek opt-in of `install.sh`, also
+[pi-deepseek-peak](https://github.com/psychobarge/pi-deepseek-peak).
+
+An existing `pi-agent-home` volume keeps its settings: a default added later
+is not installed there, run `!pi install npm:<package>` for it.
+
+To add your own, from inside a pi session, then reload:
 
 ```
 !pi install npm:@author/package
@@ -136,36 +171,23 @@ image in the background; relaunch to use it. To update right away:
 - **Fewer tokens** — [rtk](https://github.com/rtk-ai/rtk) compresses the output
   of shell commands.
 
-## What the sandbox does not protect
+## Known limitations: what the sandbox does not protect
 
-- **Files in allowed folders** are readable: `.env`, tokens, credentials. Keep
-  secrets out of them.
-- **Keys can be spent.** The agent could call any proxied provider, whatever
-  model you picked: with a DeepSeek and an OpenAI key, a session on a DeepSeek
-  model can still call the OpenAI API. **This is true of pi without the sandbox
-  too** (there it can even read the keys). Keep only the keys you use and set a
-  spending cap on each.
-- **Keys without a proxy route** (not in [supported keys](#supported-keys))
-  are passed to the agent as plain env vars. pi warns you at launch.
-- **Any path of a provider's host** can be called with its key, not only the
-  model API (account or billing endpoints on the same host, for example).
-  `KEYPROXY_BLOCK_PATHS` in `pi.conf` refuses chosen paths (see
-  `pi.conf.example`).
-- **`SESSIONS_DIR` is writable by the agent.** Nothing in it runs on your Mac,
-  but a Mac tool that reads the session files reads what the agent wrote,
-  including each session's working directory. Treat those files as untrusted
-  input.
-- **pi's config persists and the agent can rewrite it.** The `pi-agent-home`
-  volume (`settings.json`, `extensions/`, `web-search.json`…) is writable from
-  the container and survives across sessions. A compromised agent (prompt
-  injection) can leave an extension or a config entry there that runs again
-  in every later session, with access to your allowed folders. It never gets
-  the real keys or leaves the container, but if in doubt:
-  `docker volume rm pi-agent-home` then `./install.sh` (this also deletes
-  your sessions and installed extensions).
-- **Never use `/login` in pi**: it saves the key where the agent can read it.
-- **Written files can run on your Mac**: git hooks, `.envrc`, `package.json`
-  scripts… Review the agent's changes before running anything.
+Plain pi has every one of these limits, and more: there the agent sees your
+whole Mac and reads your keys. This list is what is left once it runs here.
+
+| | Limitation | What to do |
+|---|---|---|
+| 🔴 | **Written files can run on your Mac**: git hooks, `.envrc`, `package.json` scripts… | Review the agent's changes before running anything |
+| 🔴 | **`/login` in pi** saves the key where the agent can read it | Never use `/login`: store keys in the Keychain |
+| 🟠 | **Files in allowed folders** are readable: `.env`, tokens, credentials | Keep secrets out of them |
+| 🟠 | **Keys can be spent.** The agent could call any proxied provider, whatever model you picked: with a DeepSeek and an OpenAI key, a session on a DeepSeek model can still call the OpenAI API. **This is true of pi without the sandbox too** (there it can even read the keys) | Keep only the keys you use and set a spending cap on each |
+| 🟠 | **pi's config persists and the agent can rewrite it.** The `pi-agent-home` volume (`settings.json`, `extensions/`, `web-search.json`…) survives across sessions. A compromised agent (prompt injection) can leave an extension or a config entry there that runs again in every later session, with access to your allowed folders. It never gets the real keys or leaves the container | If in doubt: `docker volume rm pi-agent-home` then `./install.sh` (this also deletes your sessions and installed extensions) |
+| 🟢 | **Any path of a provider's host** can be called with its key, not only the model API (account or billing endpoints on the same host, for example) | Refuse chosen paths with `KEYPROXY_BLOCK_PATHS` in `pi.conf` (see `pi.conf.example`) |
+| 🟢 | **Keys without a proxy route** (not in [supported keys](#supported-keys)) are passed to the agent as plain env vars | pi warns you at launch: prefer a supported key |
+| 🟢 | **`SESSIONS_DIR` is writable by the agent.** Nothing in it runs on your Mac, but a Mac tool that reads the session files reads what the agent wrote, including each session's working directory | Treat those files as untrusted input |
+
+🔴 your action is needed · 🟠 keep in mind · 🟢 low risk or opt-in
 
 ## Troubleshooting
 
@@ -178,6 +200,26 @@ image in the background; relaunch to use it. To update right away:
 | macOS asks for Keychain access every launch | Click *Always Allow* |
 | `❌ keyproxy failed to start` | The lines printed below it give the reason |
 
+## Develop
+
+```bash
+./test-pi-sandbox.sh   # host-side checks: no Docker, no network, no repo writes
+```
+
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md).
+
+## My other pi extensions & tools
+
+| Extension/tool | What it does | Install |
+|---|---|---|
+| [pi-spec-mode](https://github.com/psychobarge/pi-spec-mode) | Writes feature specs with the agent and keeps them true to the code | `pi install npm:pi-spec-mode` |
+| [pi-memory-forge](https://github.com/psychobarge/pi-memory-forge) | Gives the agent a per-project memory across sessions | `pi install npm:pi-memory-forge@beta` |
+| [pi-deepseek-peak](https://github.com/psychobarge/pi-deepseek-peak) | Shows DeepSeek peak-hour status and corrects session prices | `pi install npm:pi-deepseek-peak` |
+| [pi-deepseek-vision](https://github.com/psychobarge/pi-deepseek-vision) | Gives DeepSeek vision through a local or remote vision LLM | `pi install npm:pi-deepseek-vision` |
+| [pi-sessions](https://github.com/psychobarge/pi-sessions) | Terminal UI for browsing, previewing, resuming and managing Pi sessions | `pipx install pi-sessions-tui` |
+
 ## License
 
-[MIT](LICENSE)
+MIT
