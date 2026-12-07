@@ -5,6 +5,9 @@ All notable changes to this project are documented here.
 ## [Unreleased]
 
 ### Added
+- `pi-spec-mode` is now a default extension (`config/settings.json`). Only
+  fresh installs get it: an existing `pi-agent-home` volume keeps its
+  settings, so run `!pi install npm:pi-spec-mode` there.
 - Optional `SESSIONS_DIR` in `pi.conf`: pi's sessions are kept in that host
   folder (bind-mounted over the volume's `sessions/`) so Mac tools can read
   them. On the first launch with an empty folder, the volume's sessions are
