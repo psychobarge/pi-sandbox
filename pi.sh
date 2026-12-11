@@ -173,8 +173,10 @@ for k in ${API_KEYS[@]+"${API_KEYS[@]}"}; do
       PROXY_ENV+=(-e "$k")
       ENV_ARGS+=(-e "$k=proxy")
       PROXIED=1
-      # pi-web-access reads TAVILY_BASE_URL (verified in dist/index.js)
-      [ "$k" = TAVILY_API_KEY ] && ENV_ARGS+=(-e TAVILY_BASE_URL=http://keyproxy:8787/tavily)
+      # pi-web-access reads TAVILY_BASE_URL (verified in dist/index.js). Since
+      # 0.48 it refuses http on a non-loopback host unless opted in; plain http
+      # only crosses the session's private network, the sidecar speaks HTTPS.
+      [ "$k" = TAVILY_API_KEY ] && ENV_ARGS+=(-e TAVILY_BASE_URL=http://keyproxy:8787/tavily -e PI_WEB_ACCESS_ALLOW_HTTP_BASE_URLS=1)
       ;;
     *)
       echo "⚠ $k has no proxy route, exposed to the agent"

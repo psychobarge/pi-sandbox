@@ -29,8 +29,32 @@ RUN case "$(uname -m)" in \
   && rm -rf /tmp/rtk.tar.gz /tmp/rtk \
   && rtk --version
 
-# pi — pinned; update-pi-sandbox.sh bumps this and rebuilds the image.
-RUN npm install -g --ignore-scripts @earendil-works/pi-coding-agent@1.8.0
+# pi, as Pi-Bolt (github.com/opensec-git/Pi-Bolt): pi compiled ahead of time to
+# native code, a third-party build. Same ~/.pi/agent, sessions and extensions.
+# JIT build: run-time extensions (npm) are interpreted much slower without it,
+# and bun:ffi ones fail. x86_64 JIT needs AVX2 (there is no baseline JIT build).
+# Pinned like rtk; update-pi-sandbox.sh bumps version + hashes, from a
+# SHA256SUMS whose signature it checks against Pi-Bolt's release key.
+# Node stays in the image: the keyproxy sidecar and npm extension installs use it.
+ARG PI_BOLT_VERSION=1.4.1
+ARG PI_BOLT_SHA256_X86_64=89e976d41e70f2fc2e1a932365cbd5c629579e9dbd1fd789b34ce0b63aefffbb
+ARG PI_BOLT_SHA256_AARCH64=0a193116c41b7cf0ce701740cebd06b5e646aaa0ff6b579be2fc6b140f809379
+RUN case "$(uname -m)" in \
+       x86_64)  TARGET=x64;   SHA="${PI_BOLT_SHA256_X86_64}" ;; \
+       aarch64) TARGET=arm64; SHA="${PI_BOLT_SHA256_AARCH64}" ;; \
+       *) echo "unsupported arch: $(uname -m)" >&2; exit 1 ;; \
+     esac \
+  && curl -fsSL -o /tmp/pi-bolt.tar.gz \
+     "https://github.com/opensec-git/Pi-Bolt/releases/download/bolt-v${PI_BOLT_VERSION}/pi-bolt-linux-${TARGET}-jit.tar.gz" \
+  && echo "${SHA}  /tmp/pi-bolt.tar.gz" | sha256sum -c - \
+  && mkdir -p /opt/pi-bolt \
+  && tar -xzf /tmp/pi-bolt.tar.gz -C /opt/pi-bolt --strip-components=1 \
+  && ln -s /opt/pi-bolt/pi /usr/local/bin/pi \
+  && ln -s /opt/pi-bolt/pi /usr/local/bin/pi-bolt \
+  && rm -f /tmp/pi-bolt.tar.gz \
+  && pi --version
+# The image is the update path: `pi update` would write into a throwaway container.
+ENV PIBOLT_NO_AUTO_UPDATE=1
 
 WORKDIR /workspace
 ENTRYPOINT ["pi"]

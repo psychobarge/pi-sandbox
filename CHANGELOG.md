@@ -2,6 +2,27 @@
 
 All notable changes to this project are documented here.
 
+## [Unreleased]
+
+### Changed
+- pi now runs as [Pi-Bolt](https://github.com/opensec-git/Pi-Bolt) `1.4.1`
+  (pi `1.9.0` compiled ahead of time, JIT build) instead of pi on Node.
+  Same `pi-agent-home` volume, sessions, settings and extensions; `pi` and
+  `pi-bolt` both work inside the container. Startup ~5x faster, and much less
+  CPU and RAM in long sessions. Two reasons for the switch: Earendil's push
+  of Radius, and alignment with
+  [pi-sandbox-windows](https://github.com/psychobarge/pi-sandbox-windows),
+  which already runs Pi-Bolt.
+- The updater follows Pi-Bolt releases and only repins one whose `SHA256SUMS`
+  is signed by Pi-Bolt's release key (`ssh-keygen -Y verify`). Pi-Bolt's own
+  self-update is off (`PIBOLT_NO_AUTO_UPDATE=1`): the image is the update path.
+
+### Fixed
+- Tavily web search failed with `TAVILY_BASE_URL must be an absolute HTTPS
+  URL`: pi-web-access 0.48 refuses an http base URL unless opted in. `pi.sh`
+  now sets `PI_WEB_ACCESS_ALLOW_HTTP_BASE_URLS=1` with it (http only crosses
+  the session's private network; the sidecar talks HTTPS to Tavily).
+
 ## [1.4.0] — 2026-12-07
 
 ### Added
