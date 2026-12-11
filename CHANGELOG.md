@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented here.
 
-## [Unreleased]
+## [1.5.0] — 2026-12-11
 
 ### Changed
 - pi now runs as [Pi-Bolt](https://github.com/opensec-git/Pi-Bolt) `1.4.1`
