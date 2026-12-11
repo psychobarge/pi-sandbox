@@ -21,6 +21,7 @@ at the same security level.
 - **21 providers** : DeepSeek, Anthropic, OpenAI, Gemini, Mistral… ready with no setup
 - **Keychain storage** : keys live in the macOS Keychain, not in a dotfile
 - **Default extensions** : spec mode, plan mode, ask mode, web access… installed on first launch
+- **Fast pi** : runs [Pi-Bolt](https://github.com/opensec-git/Pi-Bolt), pi compiled to native code (faster start, less CPU and RAM)
 - **Fewer tokens** : [rtk](https://github.com/rtk-ai/rtk) compresses shell output
 - **Auto-updates** : each launch checks pi and rtk and rebuilds the image in the background
 - **Persistent** : sessions, settings and extensions survive across launches
@@ -152,8 +153,9 @@ Extensions run with the agent's permissions: only install what you trust.
 
 ## Updates
 
-Automatic. Each launch checks for new pi and rtk releases and rebuilds the
-image in the background; relaunch to use it. To update right away:
+Automatic. Each launch checks for new Pi-Bolt and rtk releases and rebuilds
+the image in the background; relaunch to use it. A Pi-Bolt release is only
+taken if its checksums are signed by Pi-Bolt's release key. To update right away:
 
 ```bash
 ./update-pi-sandbox.sh
@@ -168,6 +170,10 @@ image in the background; relaunch to use it. To update right away:
   sidecar ([`proxy/keyproxy.mjs`](proxy/keyproxy.mjs)) adds the real key to
   requests sent to the [supported providers](#supported-keys). The agent can
   use a key but not read it.
+- **pi runs as Pi-Bolt** — [Pi-Bolt](https://github.com/opensec-git/Pi-Bolt)
+  is pi compiled ahead of time to native code (JIT build, so npm extensions
+  stay fast). It uses pi's own `~/.pi/agent`: sessions, settings and extensions
+  are the same. `pi --version` shows both versions.
 - **Fewer tokens** — [rtk](https://github.com/rtk-ai/rtk) compresses the output
   of shell commands.
 
@@ -183,6 +189,7 @@ whole Mac and reads your keys. This list is what is left once it runs here.
 | 🟠 | **Files in allowed folders** are readable: `.env`, tokens, credentials | Keep secrets out of them |
 | 🟠 | **Keys can be spent.** The agent could call any proxied provider, whatever model you picked: with a DeepSeek and an OpenAI key, a session on a DeepSeek model can still call the OpenAI API. **This is true of pi without the sandbox too** (there it can even read the keys) | Keep only the keys you use and set a spending cap on each |
 | 🟠 | **pi's config persists and the agent can rewrite it.** The `pi-agent-home` volume (`settings.json`, `extensions/`, `web-search.json`…) survives across sessions. A compromised agent (prompt injection) can leave an extension or a config entry there that runs again in every later session, with access to your allowed folders. It never gets the real keys or leaves the container | If in doubt: `docker volume rm pi-agent-home` then `./install.sh` (this also deletes your sessions and installed extensions) |
+| 🟢 | **pi is a third-party build.** [Pi-Bolt](https://github.com/opensec-git/Pi-Bolt) is made by OpenSec, not by pi's authors, and ships as a compiled binary. A bad release could do what a bad extension can (read allowed folders, spend keys), never read the keys. Releases are pinned by SHA-256 and their signature is checked before each update | Nothing to do; to go back to pi on Node, revert to pi-sandbox 1.4.0 |
 | 🟢 | **Any path of a provider's host** can be called with its key, not only the model API (account or billing endpoints on the same host, for example) | Refuse chosen paths with `KEYPROXY_BLOCK_PATHS` in `pi.conf` (see `pi.conf.example`) |
 | 🟢 | **Keys without a proxy route** (not in [supported keys](#supported-keys)) are passed to the agent as plain env vars | pi warns you at launch: prefer a supported key |
 | 🟢 | **`SESSIONS_DIR` is writable by the agent.** Nothing in it runs on your Mac, but a Mac tool that reads the session files reads what the agent wrote, including each session's working directory | Treat those files as untrusted input |

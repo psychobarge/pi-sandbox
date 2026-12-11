@@ -89,6 +89,18 @@ check "updater repins the rtk hashes on a version bump" \
 check "checksums.txt download follows redirects (-L)" \
   bash -c 'grep -A1 "sums=.*curl" "$1" | grep -q "curl -[a-zA-Z]*L"' _ "$SRC/update-pi-sandbox.sh"
 
+# ===== Pi-Bolt pin (Dockerfile.pi) =========================================
+# pi runs as Pi-Bolt (a third-party native build): the archive is verified
+# against hashes pinned next to its version, like rtk's, and npm's pi is gone.
+check "Dockerfile pins both Pi-Bolt arch hashes" \
+  bash -c 'grep -q "^ARG PI_BOLT_VERSION=[0-9][0-9.]*$" "$1" && grep -q "^ARG PI_BOLT_SHA256_X86_64=[0-9a-f]\{64\}$" "$1" && grep -q "^ARG PI_BOLT_SHA256_AARCH64=[0-9a-f]\{64\}$" "$1"' _ "$SRC/Dockerfile.pi"
+check "Dockerfile verifies the Pi-Bolt archive's sha256" \
+  bash -c '[ "$(grep -c "sha256sum -c -" "$1")" -ge 2 ]' _ "$SRC/Dockerfile.pi"
+check "Dockerfile no longer installs pi from npm" \
+  bash -c '! grep -q "pi-coding-agent" "$1"' _ "$SRC/Dockerfile.pi"
+check "Dockerfile turns Pi-Bolt self-update off (the image is the update path)" \
+  grep -q 'PIBOLT_NO_AUTO_UPDATE=1' "$SRC/Dockerfile.pi"
+
 # ===== empty ALLOWED / API_KEYS (pi.sh) ====================================
 # macOS ships bash 3.2, where "${empty[@]}" under `set -u` is an unbound
 # variable. Run the launcher for real with both lists empty and a stubbed
@@ -245,19 +257,27 @@ cat > "$VSSTUB/docker" <<'STUB'
 case "$*" in
   *"version --format"*) exit 0 ;;
   *"pi --version; rtk --version"*)
-    printf '%s\nrtk %s\n' "${STUB_PI_IMAGE:-1.2.0}" "${STUB_RTK_IMAGE:-1.0.0}" ;;
+    # Pi-Bolt's real format: pi's version first, Bolt's own in the parentheses
+    printf '1.9.0 (Pi-Bolt %s, linux-arm64-jit, JIT on)\nrtk %s\n' "${STUB_PI_IMAGE:-1.2.0}" "${STUB_RTK_IMAGE:-1.0.0}" ;;
 esac
 exit 0
 STUB
+# Pi-Bolt's latest version comes from GitHub's releases/latest redirect
+# (curl -w '%{redirect_url}'); SHA256SUMS(.sshsig) are served from files.
 cat > "$VSSTUB/curl" <<'STUB'
 #!/bin/sh
-case "$*" in
+out=/dev/stdout; args="$*"   # honour -o, as the updater downloads to files
+while [ $# -gt 0 ]; do [ "$1" = -o ] && out="$2"; shift; done
+case "$args" in
+  *Pi-Bolt/releases/latest*)
+    [ -n "${STUB_PI_LATEST:-}" ] || exit 22
+    printf 'https://github.com/opensec-git/Pi-Bolt/releases/tag/%s%s' "${STUB_PI_TAG_PREFIX-bolt-v}" "$STUB_PI_LATEST" ;;
+  *Pi-Bolt/releases/download/*/SHA256SUMS.sshsig*) [ -f "${STUB_SIG:-}" ] || exit 22; cat "$STUB_SIG" > "$out" ;;
+  *Pi-Bolt/releases/download/*/SHA256SUMS*) [ -f "${STUB_SUMS:-}" ] || exit 22; cat "$STUB_SUMS" > "$out" ;;
   *github*)
     [ -n "${STUB_RTK_LATEST:-}" ] || exit 22
     printf '{\n  "tag_name": "v%s"\n}\n' "$STUB_RTK_LATEST" ;;
-  *)
-    [ -n "${STUB_PI_LATEST:-}" ] || exit 22
-    printf '{"version":"%s"}\n' "$STUB_PI_LATEST" ;;
+  *) exit 22 ;;
 esac
 STUB
 chmod +x "$VSSTUB/docker" "$VSSTUB/curl"
@@ -267,12 +287,15 @@ status_case() {  # pi_image pi_latest rtk_image rtk_latest
 }
 check "status: same versions -> up-to-date" \
   test "$(status_case 1.2.0 1.2.0 1.0.0 1.0.0)" = "up-to-date"
-check "status: new pi -> stale pi" \
-  test "$(status_case 1.2.0 1.3.0 1.0.0 1.0.0)" = "stale:pi v1.3.0"
+check "status: new Pi-Bolt -> stale pi-bolt" \
+  test "$(status_case 1.2.0 1.3.0 1.0.0 1.0.0)" = "stale:pi-bolt v1.3.0"
 check "status: new rtk -> stale rtk" \
   test "$(status_case 1.2.0 1.2.0 1.0.0 1.1.0)" = "stale:rtk v1.1.0"
 check "status: both new -> both named" \
-  test "$(status_case 1.2.0 1.3.0 1.0.0 1.1.0)" = "stale:pi v1.3.0 + rtk v1.1.0"
+  test "$(status_case 1.2.0 1.3.0 1.0.0 1.1.0)" = "stale:pi-bolt v1.3.0 + rtk v1.1.0"
+# releases/latest can point at a non-Bolt tag (their Android builds): ignored.
+check "status: latest tag not bolt-v* -> up-to-date" \
+  test "$(STUB_PI_TAG_PREFIX=android-v status_case 1.2.0 0.7.2 1.0.0 1.0.0)" = "up-to-date"
 # network down / GitHub rate limit: an empty latest version must never be
 # treated as a difference, or every launch would rebuild.
 check "status: curl fails -> up-to-date (never blocks a launch)" \
@@ -289,7 +312,7 @@ cat > "$CNT/docker" <<'STUB'
 printf '%s\n' "$*" >> "$COUNT_FILE"
 case "$*" in
   *"version --format"*) exit 0 ;;
-  *"pi --version; rtk --version"*) printf '1.2.0\nrtk 1.0.0\n' ;;
+  *"pi --version; rtk --version"*) printf '1.9.0 (Pi-Bolt 1.2.0, linux-arm64-jit, JIT on)\nrtk 1.0.0\n' ;;
 esac
 exit 0
 STUB
@@ -303,6 +326,40 @@ check "status probes the image once (one docker run)" \
 check "no GNU-only \\?/\\+ escapes in sed expressions (BSD sed)" \
   bash -c '[ -z "$(grep -nE "$1" "$2" | grep -v ":[[:space:]]*#")" ]' \
   _ 'sed[^|]*\\[?+]' "$SRC/update-pi-sandbox.sh"
+
+# ===== Pi-Bolt bump: signed checksums only (update-pi-sandbox.sh) ===========
+# The updater repins Pi-Bolt only from a SHA256SUMS signed by Pi-Bolt's release
+# key. The test signs with a throwaway key swapped into its own copy of the
+# updater (the trusted key is a constant, never read from the environment).
+case "$(ssh-keygen -Y sign 2>&1)" in *namespace*) SSHSIG=1 ;; *) SSHSIG=0 ;; esac   # -Y: OpenSSH 8.1+
+if [ "$SSHSIG" = 1 ]; then
+  ssh-keygen -t ed25519 -N '' -q -f "$TMP/boltkey"
+  ssh-keygen -t ed25519 -N '' -q -f "$TMP/otherkey"
+  printf '%s  pi-bolt-linux-x64-jit.tar.gz\n%s  pi-bolt-linux-arm64-jit.tar.gz\n' \
+    "$(printf 'a%.0s' $(seq 64))" "$(printf 'b%.0s' $(seq 64))" > "$TMP/SUMS"
+  ssh-keygen -Y sign -q -f "$TMP/boltkey" -n pi-bolt-release "$TMP/SUMS" 2>/dev/null
+  cp "$TMP/SUMS" "$TMP/SUMS.other"
+  ssh-keygen -Y sign -q -f "$TMP/otherkey" -n pi-bolt-release "$TMP/SUMS.other" 2>/dev/null
+  RBSTUB="$TMP/rbstub"; mkdir -p "$RBSTUB"
+  printf '#!/bin/sh\nexit 0\n' > "$RBSTUB/osascript"; chmod +x "$RBSTUB/osascript"
+  bump_case() {  # sig_file → runs the updater on a fresh copy, prints its Dockerfile
+    local d="$TMP/rb-$RANDOM"; mkdir -p "$d"
+    cp "$SRC/update-pi-sandbox.sh" "$SRC/Dockerfile.pi" "$d/"
+    sed -i.bak "s|^PI_BOLT_SIGNER=.*|PI_BOLT_SIGNER='pi-bolt namespaces=\"pi-bolt-release\" $(cut -d' ' -f1,2 "$TMP/boltkey.pub")'|" "$d/update-pi-sandbox.sh"
+    PATH="$RBSTUB:$VSSTUB:$PATH" PI_UPDATE_LOCK="$d/lock" STUB_PI_IMAGE=1.2.0 STUB_PI_LATEST=9.9.9 \
+      STUB_SUMS="$TMP/SUMS" STUB_SIG="$1" "$d/update-pi-sandbox.sh" >/dev/null 2>&1
+    cat "$d/Dockerfile.pi"
+  }
+  check "bump: signed SHA256SUMS -> version and both hashes repinned" \
+    bash -c 'grep -q "^ARG PI_BOLT_VERSION=9.9.9$" <<<"$1" && grep -q "^ARG PI_BOLT_SHA256_X86_64=a\{64\}$" <<<"$1" && grep -q "^ARG PI_BOLT_SHA256_AARCH64=b\{64\}$" <<<"$1"' \
+    _ "$(bump_case "$TMP/SUMS.sig")"
+  check "bump: signature by another key -> not bumped" \
+    bash -c '! grep -q "9.9.9" <<<"$1"' _ "$(bump_case "$TMP/SUMS.other.sig")"
+  check "bump: no signature -> not bumped" \
+    bash -c '! grep -q "9.9.9" <<<"$1"' _ "$(bump_case "$TMP/missing.sig")"
+else
+  echo "SKIP Pi-Bolt bump cases (ssh-keygen cannot sign: OpenSSH < 8.1)"
+fi
 
 # ===== ALLOWED path matching (pi.sh) =======================================
 # Confinement matches the launch dir against ALLOWED: a folder inside an
@@ -446,6 +503,10 @@ check "proxied key: sidecar receives -e NAME" \
 check "proxied key: pi receives the dummy value" grep -qx 'TAVILY_API_KEY=proxy' "$TMP/docker.args"
 check "proxied key: pi gets TAVILY_BASE_URL" \
   grep -qx 'TAVILY_BASE_URL=http://keyproxy:8787/tavily' "$TMP/docker.args"
+# pi-web-access >= 0.48 refuses an http base URL on a non-loopback host unless
+# opted in: without it every search fails ("must be an absolute HTTPS URL").
+check "proxied key: pi-web-access allowed the http keyproxy URL" \
+  grep -qx 'PI_WEB_ACCESS_ALLOW_HTTP_BASE_URLS=1' "$TMP/docker.args"
 check "proxied key: pi joins the session network" \
   bash -c 'grep -A1 -x -- "--network" "$0" | grep -q "^pi-net-[0-9]*$"' "$TMP/docker.args"
 check "proxied key: real value never in any docker args" \
@@ -535,7 +596,7 @@ check "crashed sidecar: no pi docker run" bash -c '! grep -qx -- "-it" "$0"' "$T
 # ===== launch-time network budget (update-pi-sandbox.sh --status) ==========
 # --status runs before every launch; a dropping network must not stall pi for 2 x 5 s.
 check "status probes time out after at most 2 s" \
-  bash -c 'grep -q "curl -fsS --max-time 2 \"\$PI_LATEST_URL\"" "$0" && grep -q "curl -fsS --max-time 2 \"\$RTK_LATEST_URL\"" "$0"' "$SRC/update-pi-sandbox.sh"
+  bash -c 'grep -q "curl -fsS --max-time 2 .*/releases/latest\"" "$0" && grep -q "curl -fsS --max-time 2 \"\$RTK_LATEST_URL\"" "$0"' "$SRC/update-pi-sandbox.sh"
 
 # ===== failed session log (pi.sh) ==========================================
 # The log line for a failed session carries the image id, so 137/127 can be traced.
