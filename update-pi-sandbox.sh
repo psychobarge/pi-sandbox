@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
-# Rebuilds the pi-sandbox image when a newer pi or rtk release exists.
+# Rebuilds the pi-sandbox image when a newer Pi-Bolt (pi) or rtk release exists.
 # Runs on the host (the container is ephemeral: docker run --rm).
 #   --status : fast check, prints "up-to-date" or "stale:<what>"
 #   (default): rebuild in background if stale (called nohup'd by pi.sh)
 set -euo pipefail
 
-PI_LATEST_URL="https://pi.dev/api/latest-version"
+PI_BOLT_REPO="https://github.com/opensec-git/Pi-Bolt"
+# Pi-Bolt's release key (their keys/release.pub, OpenSSH form, from their
+# install.sh). A bump is refused unless SHA256SUMS is signed by it.
+PI_BOLT_SIGNER='pi-bolt namespaces="pi-bolt-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKC26CarSmqCEj6n35NN7x2a/tbEQRt7iESFnijnsPmm'
 RTK_LATEST_URL="https://api.github.com/repos/rtk-ai/rtk/releases/latest"
 
 cd "$(dirname "$0")"
@@ -19,8 +22,11 @@ LOCK="${PI_UPDATE_LOCK:-/tmp/pi-sandbox-update.lock}"
 IMAGE="${IMAGE:-pi-sandbox}"
 VOLUME="${VOLUME:-pi-agent-home}"
 
+# Latest Pi-Bolt version, from the releases/latest redirect (…/tag/bolt-v1.4.1):
+# no API call, no rate limit. Another tag (their Android builds) → empty.
 pi_latest_version() {
-  curl -fsS --max-time 2 "$PI_LATEST_URL" | sed -n 's/.*"version":"\([^"]*\)".*/\1/p'
+  curl -fsS --max-time 2 -o /dev/null -w '%{redirect_url}' "$PI_BOLT_REPO/releases/latest" \
+    | sed -n 's|.*/tag/bolt-v\([0-9][0-9.]*\)$|\1|p'
 }
 
 # Latest stable rtk tag without the leading "v". /releases/latest skips
@@ -38,8 +44,9 @@ image_versions() {
   docker run --rm --entrypoint bash "${IMAGE}" -c 'pi --version; rtk --version' 2>/dev/null || true
 }
 
-# pi prints a bare "1.2.0" (line 1); rtk prints "rtk x.y.z" (line 2).
-image_pi_version()  { printf '%s\n' "$1" | sed -n '1p'; }
+# pi (Pi-Bolt) prints "1.9.0 (Pi-Bolt 1.4.1, …)" (line 1): Bolt's own version
+# is the one compared; rtk prints "rtk x.y.z" (line 2).
+image_pi_version()  { printf '%s\n' "$1" | sed -n '1s/.*Pi-Bolt \([0-9][0-9.]*\).*/\1/p'; }
 image_rtk_version() { printf '%s\n' "$1" | sed -n '2p' | awk '{print $NF}'; }
 
 docker_ok() {
@@ -64,7 +71,7 @@ stale_label() {
   lp="$(pi_latest_version || true)"; lr="$(rtk_latest_version || true)"
   versions="$(image_versions)"
   ip="$(image_pi_version "$versions")"; ir="$(image_rtk_version "$versions")"
-  if [ -n "$lp" ] && [ "$lp" != "$ip" ]; then label="pi v$lp"; fi
+  if [ -n "$lp" ] && [ "$lp" != "$ip" ]; then label="pi-bolt v$lp"; fi
   if [ -n "$lr" ] && [ "$lr" != "$ir" ]; then label="${label:+$label + }rtk v$lr"; fi
   printf '%s' "$label"
 }
@@ -82,7 +89,7 @@ rebuild() {
   find "$DIR/logs" -name '*.log' -mtime +30 -delete
   docker_ok || { echo "[$(date '+%F %T')] docker down, skip" >> "$LOG"; exit 0; }
 
-  local lp lr ip ir changed="" rtk_changed="" old_image="" versions sums h_x86 h_arm
+  local lp lr ip ir changed="" rtk_changed="" old_image="" versions sums h_x86 h_arm t
   lp="$(pi_latest_version || true)"; lr="$(rtk_latest_version || true)"
   versions="$(image_versions)"
   ip="$(image_pi_version "$versions")"; ir="$(image_rtk_version "$versions")"
@@ -105,8 +112,26 @@ rebuild() {
   # On build failure a pin stays bumped, but next launch compares against the
   # image's real version → still stale → retry. Self-healing.
   if [ -n "$lp" ] && [ "$lp" != "$ip" ]; then
-    sed -i '' "s|@earendil-works/pi-coding-agent@[0-9][0-9.]*|@earendil-works/pi-coding-agent@$lp|; s|@earendil-works/pi-coding-agent$|@earendil-works/pi-coding-agent@$lp|" Dockerfile.pi
-    changed="pi v$lp"
+    # Pi-Bolt is a third-party build: repin only from a SHA256SUMS signed by its
+    # release key (ssh-keygen -Y, OpenSSH 8.1+). Anything else → no bump.
+    t="$(mktemp -d)"
+    h_x86=""; h_arm=""
+    if curl -fsSL --max-time 10 -o "$t/sums" "$PI_BOLT_REPO/releases/download/bolt-v$lp/SHA256SUMS" 2>/dev/null \
+      && curl -fsSL --max-time 10 -o "$t/sig" "$PI_BOLT_REPO/releases/download/bolt-v$lp/SHA256SUMS.sshsig" 2>/dev/null \
+      && printf '%s\n' "$PI_BOLT_SIGNER" > "$t/signers" \
+      && ssh-keygen -Y verify -f "$t/signers" -I pi-bolt -n pi-bolt-release -s "$t/sig" < "$t/sums" >/dev/null 2>&1; then
+      h_x86="$(awk '$2=="pi-bolt-linux-x64-jit.tar.gz" {print $1}' "$t/sums")"
+      h_arm="$(awk '$2=="pi-bolt-linux-arm64-jit.tar.gz" {print $1}' "$t/sums")"
+    fi
+    rm -rf "$t"
+    if [ -n "$h_x86" ] && [ -n "$h_arm" ]; then
+      # -i.bak: GNU and BSD sed both accept it (-i '' is BSD-only)
+      sed -i.bak "s|^ARG PI_BOLT_VERSION=.*|ARG PI_BOLT_VERSION=$lp|; s|^ARG PI_BOLT_SHA256_X86_64=.*|ARG PI_BOLT_SHA256_X86_64=$h_x86|; s|^ARG PI_BOLT_SHA256_AARCH64=.*|ARG PI_BOLT_SHA256_AARCH64=$h_arm|" Dockerfile.pi
+      rm -f Dockerfile.pi.bak
+      changed="pi-bolt v$lp"
+    else
+      echo "[$(date '+%F %T')] Pi-Bolt v$lp: SHA256SUMS missing or not signed by Pi-Bolt's key — not bumping" >> "$LOG"
+    fi
   fi
   if [ -n "$lr" ] && [ "$lr" != "$ir" ]; then
     # The tag is movable; pin the new tarball hashes next to the new version so
@@ -152,7 +177,7 @@ rebuild() {
       osascript -e "display notification \"${IMAGE} updated ($changed) — restart pi to use it\" with title \"pi-sandbox update\"" 2>/dev/null || true
     fi
   else
-    echo "[$(date '+%F %T')] build FAILED (pi=$ip→$lp, rtk=$ir→$lr) — retry next launch" >> "$LOG"
+    echo "[$(date '+%F %T')] build FAILED (pi-bolt=$ip→$lp, rtk=$ir→$lr) — retry next launch" >> "$LOG"
   fi
 }
 
